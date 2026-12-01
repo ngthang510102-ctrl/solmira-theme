@@ -1,8 +1,8 @@
 {%- comment -%}
   CHỈ Ở MẪU product.kinh. Gắn nhãn tpl = kinh và thông tin sản phẩm + SỐ LƯỢNG vào đơn COD, rồi gửi sang Apps Script RIÊNG của mẫu Kinh (chỉ ghi Google Sheet).
   Không sửa cod-form.liquid, không đổi cài đặt chung của theme: các mẫu khác vẫn gửi về script cũ.
-  Chỉ THÊM trường: tpl, productTitle, productHandle, variantTitle, sku, skuMissing, price, packUnits, quantity, total, currency, colores.
-  Khi khách chọn màu khác nhau cho từng đôi/cái (window.__xoColors, do xophia-qty đặt): variantTitle = "Gói / Màu1 + Màu2" và colores = "Màu1 + Màu2".
+  Chỉ THÊM trường: tpl, productTitle, productHandle, variantTitle, sku, skuMissing, price, packUnits, quantity, total, currency, colores, unidades, tamanos.
+  Khi khách chọn màu/size khác nhau cho từng đôi/cái (window.__xoUnits, do xophia-wo-qty đặt): variantTitle = "Gói / Màu1 Size1 + Màu2 Size2" và thêm unidades, colores, tamanos.
   Không tự bịp SKU: nếu trống thì gửi sku rỗng và skuMissing = true.
 {%- endcomment -%}
 {% if template.suffix == 'kinh-wo' and product != blank %}
@@ -50,10 +50,13 @@
           data.packUnits = m ? Math.max(1, parseInt(m[1], 10)) : 1;
           data.total = (v.price / 100) * qty;
           data.currency = 'EUR';
-          var cols = window.__xoColors;
-          if (qty === 1 && cols && cols.length > 1) {
-            data.colores = cols.join(' + ');
-            data.variantTitle = String(v.title).split(' / ')[0] + ' / ' + data.colores;
+          var us = window.__xoUnits;
+          if (qty === 1 && us && us.length > 1) {
+            var cp = function (x) { return String(x).split(/\s[–-]\s|\s\|\s/)[0]; };
+            data.unidades = us.map(function (a) { return a.map(cp).join(' '); }).join(' + ');
+            data.colores = us.map(function (a) { return cp(a[0]); }).join(' + ');
+            if (us[0].length > 1) data.tamanos = us.map(function (a) { return a.slice(1).map(cp).join(' '); }).join(' + ');
+            data.variantTitle = String(v.title).split(' / ')[0] + ' / ' + data.unidades;
           }
         }
         options = Object.assign({}, options, { body: JSON.stringify(data) });

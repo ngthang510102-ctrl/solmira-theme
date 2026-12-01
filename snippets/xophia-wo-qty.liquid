@@ -1,11 +1,13 @@
 {%- comment -%}
-  SỐ LƯỢNG (Cantidad) + ĐỔI BIẾN THỂ + CHỌN MÀU CHO TỪNG ĐÔI/CÁI TRONG FORM. CHỈ Ở MẪU product.kinh. Màu navy #6B2D45.
+  SỐ LƯỢNG (Cantidad) + CHỌN COMBO + CHỌN MÀU / SIZE CHO TỪNG ĐÔI/CÁI TRONG FORM. CHỈ Ở MẪU product.kinh-wo. Màu plum #6B2D45.
   CÔNG TẮC: biến QTY_ON ở đầu script. false = KHÔNG hiện ô số lượng.
-  - Ô − [n] + trên nút COMPRAR AHORA; giá = giá biến thể x số lượng (xophia-price nghe sự kiện xo:qty).
-  - Trong form: khách đổi được Opción (biến thể); tổng tiền cập nhật theo.
-  - MIX MÀU: nếau gói có n >= 2 đôi/cái và số lượng = 1, form hiện "Color de cada unidad" cho khách chọn màu riêng từng cái. Lưu trong window.__xoColors; xophia-order-data gửi variantTitle = "Gói / Màu1 + Màu2" và trường colores. Giá vẫn theo gói.
-  - Không sửa cod-form.liquid: chèn thêm bằng JS vào DOM, đổi biến thể bằng cách gán lại thuộc tính variant của cod-form.
-  Gọi từ xophia-assurance. Tối đa 10.
+  - Ô − [n] + trên nút COMPRAR AHORA; giá = giá biến thể x số lượng (xophia-wo-price nghe sự kiện xo:qty).
+  - Trong form: 1 ô chọn COMBO (Pack 1/2/3, kèm giá) + mỗi đôi/cái 1 hàng chọn Color và Tamaño riêng ("Unidad 1", "Unidad 2"...). Tổng tiền cập nhật theo combo.
+  - Unidad 1 quyết định biến thể thật của Shopify (giá, tồn kho). Các Unidad còn lại lưu trong window.__xoUnits; xophia-wo-order-data gửi variantTitle = "Pack / Màu Size + Màu Size" và các trường unidades, colores, tamanos. Giá vẫn theo gói.
+  - Nếu số lượng > 1 thì chỉ hiện 1 hàng (mọi cái giống nhau).
+  - Sản phẩm chỉ có 1 lựa chọn (không có Color/Size) thì vẫn hiện ô "Opción" liệt kê biến thể như cũ.
+  - Không sửa cod-form-wo.liquid: chèn thêm bằng JS vào DOM, đổi biến thể bằng cách gán lại thuộc tính variant của cod-form.
+  Gọi từ xophia-wo-assurance. Tối đa 10.
 {%- endcomment -%}
 {% if template.suffix == 'kinh-wo' and product != blank %}
 <style>
@@ -19,12 +21,12 @@
   .xo-form-extra { margin: 0 0 14px; padding: 12px; border: 1px dashed rgba(107, 45, 69, .35); border-radius: 10px; background: #FBF3EF; }
   .xo-form-extra .xo-qty { margin: 0 0 10px; }
   .xo-form-extra .xo-qty:last-child { margin-bottom: 0; }
-  .xo-form-variant { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid rgba(107, 45, 69, .3); border-radius: 10px; background: #fff; color: #2A1B22; font: inherit; font-size: 15px; }
-  .xo-colors[hidden] { display: none; }
-  .xo-colors__row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-  .xo-colors__row:last-child { margin-bottom: 0; }
-  .xo-colors__row span { flex: 0 0 78px; color: #2A1B22; font-size: 13px; font-weight: 600; }
-  .xo-colors__row select { flex: 1; min-width: 0; }
+  .xo-form-variant { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid rgba(107, 45, 69, .3); border-radius: 10px; background: #fff; color: #2A1B22; font: inherit; font-size: 14px; text-overflow: ellipsis; }
+  .xo-units[hidden] { display: none; }
+  .xo-unit { margin: 0 0 12px; padding: 0 0 12px; border-bottom: 1px solid rgba(107, 45, 69, .15); }
+  .xo-unit:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+  .xo-unit__name { display: block; margin: 0 0 6px; color: #6B2D45; font-size: 13px; font-weight: 700; }
+  .xo-unit__sels { display: grid; grid-template-columns: 1fr; gap: 8px; }
 </style>
 <script>
 (function () {
@@ -33,11 +35,15 @@
   var QTY_ON = true; /* false = tắt ô số lượng */
   var MAX = 10;
   window.__xoQty = 1;
-  window.__xoColors = null;
-  var colorKey = '';
+  window.__xoUnits = null;
+  var unitsKey = '';
 
   function money(c) {
     return (c / 100).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
+  }
+
+  function compact(s) {
+    return String(s).split(/\s[–-]\s|\s\|\s/)[0];
   }
 
   function stepper() {
@@ -48,82 +54,107 @@
     return wrap;
   }
 
-  function parts(t) { return String(t).split(' / '); }
+  function unitCount(v) {
+    var m = String(v.options && v.options[0] || '').match(/(\d+)/);
+    return Math.max(v.qty || 1, m ? parseInt(m[1], 10) : 1);
+  }
 
-  function findVariant(f, pack, color) {
+  function attrLabels() {
+    var out = [];
+    document.querySelectorAll('variant-selects fieldset legend').forEach(function (l) { out.push(l.textContent.trim()); });
+    return out;
+  }
+
+  function pickVariant(f, pack, attrs) {
     return f.product.variants.find(function (x) {
-      var p = parts(x.title);
-      return x.available && p[0] === pack && p[1] === color;
+      return x.available && x.options[0] === pack && attrs.every(function (a, i) { return x.options[i + 1] === a; });
     });
   }
 
-  function renderColors(f) {
-    var box = f.querySelector('.xo-colors');
+  function renderUnits(f) {
+    var box = f.querySelector('.xo-units');
     if (!box) return;
     var v = f.variant;
-    var p = parts(v.title);
-    var m = String(v.sku || '').match(/x(\d+)$/i) || p[0].match(/(\d+)/);
-    var n = m ? parseInt(m[1], 10) : 1;
-    var colors = [];
-    f.product.variants.forEach(function (x) {
-      var px = parts(x.title);
-      if (x.available && px.length > 1 && px[0] === p[0] && colors.indexOf(px[1]) < 0) colors.push(px[1]);
-    });
-    if (p.length < 2 || n < 2 || n > 6 || (window.__xoQty || 1) > 1 || colors.length < 2) {
+    var na = v.options.length - 1;
+    if (na < 1) {
       box.hidden = true;
-      window.__xoColors = null;
+      window.__xoUnits = null;
       return;
     }
-    var cur = window.__xoColors && window.__xoColors.length === n && colorKey === p[0] ? window.__xoColors : null;
-    if (!cur) {
-      cur = [];
-      for (var i = 0; i < n; i++) cur.push(p[1]);
+    var pack = v.options[0];
+    var n = (window.__xoQty || 1) > 1 ? 1 : Math.min(unitCount(v), 6);
+    var avail = f.product.variants.filter(function (x) { return x.available && x.options[0] === pack; });
+    var key = pack + '|' + n;
+    if (!window.__xoUnits || unitsKey !== key) {
+      window.__xoUnits = [];
+      for (var i = 0; i < n; i++) window.__xoUnits.push(v.options.slice(1));
+      unitsKey = key;
     }
-    cur[0] = p[1];
-    window.__xoColors = cur;
-    colorKey = p[0];
+    window.__xoUnits[0] = v.options.slice(1);
+    var labels = attrLabels();
     box.hidden = false;
-    var rows = box.querySelector('.xo-colors__rows');
+    var rows = box.querySelector('.xo-units__rows');
     rows.innerHTML = '';
-    cur.forEach(function (c, idx) {
+    window.__xoUnits.forEach(function (attrs, u) {
       var row = document.createElement('div');
-      row.className = 'xo-colors__row';
-      var sp = document.createElement('span');
-      sp.textContent = (n > 1 && /par/i.test(p[0]) ? 'Par ' : 'Unidad ') + (idx + 1);
-      var sel = document.createElement('select');
-      sel.className = 'xo-form-variant';
-      colors.forEach(function (col) {
-        var o = document.createElement('option');
-        o.value = col;
-        o.textContent = col;
-        if (col === c) o.selected = true;
-        sel.appendChild(o);
-      });
-      sel.addEventListener('change', function () {
-        window.__xoColors[idx] = sel.value;
-        if (idx === 0) {
-          var nv = findVariant(f, p[0], sel.value);
-          if (nv) {
-            f.variant = nv;
-            if (f.updateBlock) f.updateBlock();
-          }
-        }
-        syncForm(f);
-      });
-      row.appendChild(sp);
-      row.appendChild(sel);
+      row.className = 'xo-unit';
+      var name = document.createElement('span');
+      name.className = 'xo-unit__name';
+      name.textContent = n > 1 ? ((/par/i.test(pack) ? 'Par ' : 'Unidad ') + (u + 1)) : 'Tu elección';
+      row.appendChild(name);
+      var wrap = document.createElement('div');
+      wrap.className = 'xo-unit__sels';
+      for (var a = 0; a < na; a++) {
+        (function (a) {
+          var vals = [];
+          avail.forEach(function (x) {
+            for (var k = 0; k < a; k++) if (x.options[k + 1] !== attrs[k]) return;
+            if (vals.indexOf(x.options[a + 1]) < 0) vals.push(x.options[a + 1]);
+          });
+          if (vals.indexOf(attrs[a]) < 0) attrs[a] = vals[0];
+          var sel = document.createElement('select');
+          sel.className = 'xo-form-variant';
+          sel.setAttribute('aria-label', (labels[a + 1] || ('Opción ' + (a + 2))) + (n > 1 ? ' – ' + name.textContent : ''));
+          vals.forEach(function (val) {
+            var o = document.createElement('option');
+            o.value = val;
+            o.textContent = val;
+            if (val === attrs[a]) o.selected = true;
+            sel.appendChild(o);
+          });
+          sel.addEventListener('change', function () {
+            attrs[a] = sel.value;
+            if (u === 0) {
+              var nv = pickVariant(f, pack, attrs) || avail.find(function (x) { for (var k = 0; k <= a; k++) if (x.options[k + 1] !== attrs[k]) return false; return true; });
+              if (nv) {
+                f.variant = nv;
+                if (f.updateBlock) f.updateBlock();
+              }
+            }
+            syncForm(f);
+          });
+          wrap.appendChild(sel);
+        })(a);
+      }
+      row.appendChild(wrap);
       rows.appendChild(row);
     });
+    var first = pickVariant(f, pack, window.__xoUnits[0]);
+    if (first && first.id !== v.id) {
+      f.variant = first;
+      if (f.updateBlock) f.updateBlock();
+    }
   }
 
   function syncForm(f) {
+    if (!f.variant) return;
+    renderUnits(f);
     var v = f.variant;
-    if (!v) return;
-    renderColors(f);
     var q = window.__xoQty || 1;
     var t = v.price * q;
     var vt = v.title;
-    if (window.__xoColors && window.__xoColors.length > 1) vt = parts(v.title)[0] + ' / ' + window.__xoColors.join(' + ');
+    var us = window.__xoUnits;
+    if (q === 1 && us && us.length > 1) vt = v.options[0] + ' / ' + us.map(function (a) { return a.map(compact).join(' '); }).join(' + ');
     var set = function (sel, txt) { var el = f.querySelector(sel); if (el) el.textContent = txt; };
     set('[data-summary-title]', f.product.title + (q > 1 ? ' × ' + q : ''));
     set('[data-summary-variant]', vt);
@@ -133,8 +164,10 @@
     if (b && b.textContent.indexOf('Enviando') < 0) b.textContent = 'CONFIRMAR PEDIDO · ' + money(t);
     var img = f.querySelector('[data-summary-image]');
     if (img && (v.image || f.product.image)) img.src = v.image || f.product.image;
-    var sel = f.querySelector('.xo-form-variant[data-xo-variant]');
-    if (sel && sel.value !== String(v.id)) sel.value = String(v.id);
+    var ps = f.querySelector('[data-xo-pack]');
+    if (ps && ps.value !== v.options[0]) ps.value = v.options[0];
+    var os = f.querySelector('[data-xo-variant]');
+    if (os && os.value !== String(v.id)) os.value = String(v.id);
   }
 
   function setQty(n) {
@@ -171,6 +204,17 @@
   document.addEventListener('DOMContentLoaded', ensurePage);
   setInterval(ensurePage, 1500);
 
+  function field(labelText, control) {
+    var wrap = document.createElement('div');
+    wrap.className = 'xo-qty';
+    var lab = document.createElement('label');
+    lab.className = 'xo-qty__label';
+    lab.textContent = labelText;
+    wrap.appendChild(lab);
+    wrap.appendChild(control);
+    return wrap;
+  }
+
   document.addEventListener('cod:open', function (e) {
     var f = e.target;
     if (!f || !f.product || !f.variant) return;
@@ -181,12 +225,38 @@
       box = document.createElement('div');
       box.className = 'xo-form-extra';
       var avail = f.product.variants.filter(function (v) { return v.available; });
-      if (avail.length > 1) {
-        var wrap = document.createElement('div');
-        wrap.className = 'xo-qty';
-        var lab = document.createElement('label');
-        lab.className = 'xo-qty__label';
-        lab.textContent = 'Opción';
+      var na = f.variant.options.length - 1;
+      if (na >= 1) {
+        var packs = [];
+        avail.forEach(function (v) { if (packs.indexOf(v.options[0]) < 0) packs.push(v.options[0]); });
+        if (packs.length > 1) {
+          var ps = document.createElement('select');
+          ps.className = 'xo-form-variant';
+          ps.setAttribute('data-xo-pack', '');
+          packs.forEach(function (p) {
+            var min = Math.min.apply(null, avail.filter(function (v) { return v.options[0] === p; }).map(function (v) { return v.price; }));
+            var o = document.createElement('option');
+            o.value = p;
+            o.textContent = p + ' · ' + money(min);
+            ps.appendChild(o);
+          });
+          ps.addEventListener('change', function () {
+            var cur = (window.__xoUnits && window.__xoUnits[0]) || f.variant.options.slice(1);
+            var nv = pickVariant(f, ps.value, cur) || avail.find(function (x) { return x.options[0] === ps.value; });
+            if (!nv) return;
+            window.__xoUnits = null;
+            f.variant = nv;
+            if (f.updateBlock) f.updateBlock();
+            syncForm(f);
+          });
+          box.appendChild(field('Combo', ps));
+        }
+        var cw = document.createElement('div');
+        cw.className = 'xo-qty xo-units';
+        cw.hidden = true;
+        cw.innerHTML = "<label class='xo-qty__label'>Elige color y tamaño</label><div class='xo-units__rows'></div>";
+        box.appendChild(cw);
+      } else if (avail.length > 1) {
         var sel = document.createElement('select');
         sel.className = 'xo-form-variant';
         sel.setAttribute('data-xo-variant', '');
@@ -203,15 +273,8 @@
           if (f.updateBlock) f.updateBlock();
           syncForm(f);
         });
-        wrap.appendChild(lab);
-        wrap.appendChild(sel);
-        box.appendChild(wrap);
+        box.appendChild(field('Opción', sel));
       }
-      var cw = document.createElement('div');
-      cw.className = 'xo-qty xo-colors';
-      cw.hidden = true;
-      cw.innerHTML = "<label class='xo-qty__label'>Color de cada unidad</label><div class='xo-colors__rows'></div>";
-      box.appendChild(cw);
       box.appendChild(stepper());
       totals.parentNode.insertBefore(box, totals);
     }
@@ -219,7 +282,7 @@
     syncForm(f);
   });
 
-  document.addEventListener('cod:ordered', function () { window.__xoColors = null; setQty(1); });
+  document.addEventListener('cod:ordered', function () { window.__xoUnits = null; setQty(1); });
 })();
 </script>
 {% endif %}
