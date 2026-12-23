@@ -449,59 +449,51 @@
 
           const message = this.querySelector('[data-message]');
           message.textContent = '';
+          if (this.sending) return;
+          this.sending = true;
           this.submitButton.disabled = true;
           this.submitButton.textContent = 'Enviando…';
+          // Mã đơn tạo ngay trên trình duyệt (không chờ server) và gửi kèm để Sheet / POS dùng đúng mã này.
+          const ref = 'K' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
+          const payload = JSON.stringify({
+            ...data,
+            ref,
+            variantId: String(this.variant.id),
+            utm,
+            link,
+            elapsedMs: Date.now() - this.openedAt,
+          });
+          const waUrl = this.whatsappUrl(data, ref);
+          // Bắn đơn đi và KHÔNG chờ trả lời. keepalive giữ yêu cầu sống kể cả khi trang chuyển sang WhatsApp.
+          // (Plain string body = text/plain, "simple request" không cần preflight, Apps Script nhận được.)
           try {
-            // A plain string body is sent as text/plain, a "simple" request with no CORS preflight,
-            // which Apps Script web apps accept.
-            const response = await fetch(this.dataset.endpoint, {
-              method: 'POST',
-              body: JSON.stringify({
-                ...data,
-                variantId: String(this.variant.id),
-                utm,
-                link,
-                elapsedMs: Date.now() - this.openedAt,
-              }),
-            });
-            const result = await response.json();
-            if (!result.ok) throw new Error(result.error || 'error');
-            // Build the WhatsApp message before the form is cleared.
-            const waUrl = this.whatsappUrl(data, result.ref);
-            this.querySelector('[data-done-ref]').textContent = result.ref;
-            this.querySelector('[data-step="form"]').hidden = true;
-            this.querySelector('[data-step="done"]').hidden = false;
-            this.form.reset();
-            // A repeated submit returns the first order's ref; count the sale only once.
-            if (!result.duplicate) {
-              this.dispatchEvent(
-                new CustomEvent('cod:ordered', {
-                  bubbles: true,
-                  detail: { ...this.trackingDetail(), ref: result.ref },
-                })
-              );
-            }
-            // Open WhatsApp with the order typed in. Same tab, after a short pause so the ad pixel can fire;
-            // the green button stays on screen in case the browser blocks the jump.
-            const waButton = this.querySelector('[data-wa-link]');
-            if (waUrl && waButton) {
-              waButton.href = waUrl;
-              waButton.hidden = false;
-              setTimeout(() => {
-                if (this.dialog.open && !this.querySelector('[data-step="done"]').hidden) window.location.href = waUrl;
-              }, 1800);
-            } else if (waButton) {
-              waButton.hidden = true;
-            }
-          } catch (error) {
-            const fieldFor = { phone: 'phone', zip: 'zip', province: 'provinceId', name: 'name', address: 'address', email: 'email' };
-            if (fieldFor[error.message]) this.setError(fieldFor[error.message], 'Revisa este dato.');
-            message.textContent = 'No hemos podido enviar tu pedido. Revisa tus datos e inténtalo de nuevo.';
-          } finally {
-            this.submitButton.disabled = false;
-            this.submitButton.textContent = 'CONFIRMAR PEDIDO · ' + this.money(this.variant.price);
-            this.updateBlock();
+            fetch(this.dataset.endpoint, { method: 'POST', body: payload, keepalive: true }).catch(() => {});
+          } catch (e) {}
+          this.querySelector('[data-done-ref]').textContent = ref;
+          this.querySelector('[data-step="form"]').hidden = true;
+          this.querySelector('[data-step="done"]').hidden = false;
+          this.form.reset();
+          this.dispatchEvent(
+            new CustomEvent('cod:ordered', {
+              bubbles: true,
+              detail: { ...this.trackingDetail(), ref },
+            })
+          );
+          // Mở WhatsApp gần như ngay (0,4 giây để pixel quảng cáo kịp bắn). Nút xanh vẫn hiện phòng khi trình duyệt chặn.
+          const waButton = this.querySelector('[data-wa-link]');
+          if (waUrl && waButton) {
+            waButton.href = waUrl;
+            waButton.hidden = false;
+            setTimeout(() => {
+              if (this.dialog.open && !this.querySelector('[data-step="done"]').hidden) window.location.href = waUrl;
+            }, 400);
+          } else if (waButton) {
+            waButton.hidden = true;
           }
+          this.sending = false;
+          this.submitButton.disabled = false;
+          this.submitButton.textContent = 'CONFIRMAR PEDIDO · ' + this.money(this.variant.price);
+          this.updateBlock();
         }
       }
     );
