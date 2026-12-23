@@ -21,7 +21,7 @@
 (function () {
   if (window.__xoOrderData) return;
   window.__xoOrderData = true;
-  var KINH_ENDPOINT = 'https://script.google.com/macros/s/AKfycbwHWR0tGvWwBOAFtqlIJxizscYzYxv_XInm_kAFEUlxi_i8aJAhkqjm_Um1ZDpnhk7m/exec';
+  var KINH_ENDPOINT = {% if product.handle == 'carpeta-de-ahorro-con-candado' %}'https://script.google.com/macros/s/AKfycbwvhLtzunYNcy0VJVY5L_LC1eYveTsCZtJbDamqYGJJzXKlgU1PXzl5ZLcUvyjwnP8WYg/exec'{% else %}'https://script.google.com/macros/s/AKfycbwHWR0tGvWwBOAFtqlIJxizscYzYxv_XInm_kAFEUlxi_i8aJAhkqjm_Um1ZDpnhk7m/exec'{% endif %};
   var node = document.getElementById('xo-order-data');
   if (!node || typeof window.fetch !== 'function') return;
   var info;
